@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>3D Earth Orbit Map - Mobile Friendly with Labels</title>
+<style>
+  body, html { margin:0; padding:0; overflow:hidden; background:#000022; }
+  #controls {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(255,255,255,0.9);
+    padding: 10px; border-radius: 5px;
+    font-family: Arial, sans-serif;
+    width: 220px;
+    z-index: 10;
+    user-select: none;
+  }
+  #controls input, #controls select, #controls button {
+    width: 100%; margin: 6px 0; font-size: 14px;
+  }
+  .label {
+    position: absolute;
+    color: white;
+    font-size: 13px;
+    font-weight: bold;
+    pointer-events: none;
+    text-shadow: 0 0 4px black;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="controls">
+  <h3>Add Spacecraft</h3>
+  <input id="name" placeholder="Name (e.g. Sat-1)" />
+  <select id="type">
+    <option value="satellite">Satellite</option>
+    <option value="spaceship">Spaceship</option>
+    <option value="station">Space Station</option>
+    <option value="probe">Probe</option>
+  </select>
+  <input id="altitude" type="number" min="200" max="100000" value="400" step="100" placeholder="Altitude km" />
+  <input id="inclination" type="number" min="0" max="180" value="0" step="5" placeholder="Inclination °" />
+  <input id="speed" type="number" min="0.1" max="10" value="1" step="0.1" placeholder="Speed factor" />
+  <button id="addCraft">Add Spacecraft</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 10000);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000022);
+  document.body.appendChild(renderer.domElement);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableZoom = true;
+  controls.minDistance = 15;
+  controls.maxDistance = 100;
+
+  const ambientLight = new THREE.AmbientLight(0x999999);
+  scene.add(ambientLight);
+  const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  directionalLight.position.set(50, 50, 50);
+  scene.add(directionalLight);
+
+  const earthRadius = 10;
+  const earthGeometry = new THREE.SphereGeometry(earthRadius, 32, 32);
+  const earthMaterial = new THREE.MeshPhongMaterial({ color: 0x2244cc, flatShading: false });
+  const earth = new THREE.Mesh(earthGeometry, earthMaterial);
+  scene.add(earth);
+
+  const starGeo = new THREE.BufferGeometry();
+  const starCount = 3000;
+  const starVertices = [];
+  for(let i=0; i<starCount; i++) {
+    starVertices.push(
+      THREE.MathUtils.randFloatSpread(2000),
+      THREE.MathUtils.randFloatSpread(2000),
+      THREE.MathUtils.randFloatSpread(2000)
+    );
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+  const starMaterial = new THREE.PointsMaterial({color: 0xffffff, size: 1, sizeAttenuation: true});
+  const stars = new THREE.Points(starGeo, starMaterial);
+  scene.add(stars);
+
+  const spacecrafts = [];
+  const orbits = [];
+  const labelsContainer = document.createElement('div');
+  document.body.appendChild(labelsContainer);
+  labelsContainer.style.position = 'absolute';
+  labelsContainer.style.top = '0';
+  labelsContainer.style.left = '0';
+  labelsContainer.style.pointerEvents = 'none';
+  labelsContainer.style.width = '100%';
+  labelsContainer.style.height = '100%';
+  labelsContainer.style.zIndex = '20';
+
+  function createOrbitLine(radius, inclination) {
+    const segments = 128;
+    const points = [];
+    for(let i=0; i<=segments; i++) {
+      const theta = (i / segments) * 2 * Math.PI;
+      let x = radius * Math.cos(theta);
+      let y = radius * Math.sin(theta);
+      let z = 0;
+      const cosInc = Math.cos(inclination);
+      const sinInc = Math.sin(inclination);
+      const yRot = y * cosInc - z * sinInc;
+      const zRot = y * sinInc + z * cosInc;
+      points.push(new THREE.Vector3(x, yRot, zRot));
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({color: 0x00ffff, opacity: 0.8, transparent: true});
+    const line = new THREE.LineLoop(geometry, material);
+    scene.add(line);
+    orbits.push(line);
+    return line;
+  }
+
+  function createLabel(name) {
+    const div = document.createElement('div');
+    div.className = 'label';
+    div.textContent = name;
+    labelsContainer.appendChild(div);
+    return div;
+  }
+
+  function createSpacecraft(name, type, altitudeKm, inclinationDeg, speedFactor) {
+    const radius = earthRadius + altitudeKm / 637.1;
+    const inclination = THREE.MathUtils.degToRad(inclinationDeg);
+
+    createOrbitLine(radius, inclination);
+
+    const geometry = new THREE.SphereGeometry(0.2, 12, 12);
+    let color;
+    switch(type) {
+      case 'satellite': color = 0xaaaaaa; break;
+      case 'spaceship': color = 0xff3300; break;
+      case 'station': color = 0x33ff33; break;
+      case 'probe': color = 0x3366ff; break;
+      default: color = 0xffffff;
+    }
+    const material = new THREE.MeshBasicMaterial({color: color});
+    const craft = new THREE.Mesh(geometry, material);
+    scene.add(craft);
+
+    const label = createLabel(name);
+
+    const orbit = {
+      name, type, radius, inclination,
+      theta: Math.random() * 2 * Math.PI,
+      dTheta: (0.002 / Math.pow(radius, 1.5)) * speedFactor,
+      label
+    };
+
+    spacecrafts.push({mesh: craft, orbit});
+  }
+
+  document.getElementById('addCraft').addEventListener('click', () => {
+    const name = document.getElementById('name').value || 'Unnamed';
+    const type = document.getElementById('type').value;
+    const altitude = parseFloat(document.getElementById('altitude').value) || 400;
+    const inclination = parseFloat(document.getElementById('inclination').value) || 0;
+    const speed = parseFloat(document.getElementById('speed').value) || 1;
+    createSpacecraft(name, type, altitude, inclination, speed);
+  });
+
+  camera.position.set(30, 20, 30);
+  camera.lookAt(scene.position);
+
+  function updateLabelPosition(mesh, label) {
+    const vector = new THREE.Vector3();
+    mesh.updateWorldMatrix(true, false);
+    vector.setFromMatrixPosition(mesh.matrixWorld);
+    vector.project(camera);
+
+    const x = (vector.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-vector.y * 0.5 + 0.5) * window.innerHeight;
+
+    label.style.transform = `translate(-50%, -100%) translate(${x}px,${y}px)`;
+    // Hide label if behind camera
+    label.style.display = vector.z < 1 ? 'block' : 'none';
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    earth.rotation.y += 0.0007;
+
+    spacecrafts.forEach(sc => {
+      const o = sc.orbit;
+      o.theta += o.dTheta;
+      const x = o.radius * Math.cos(o.theta);
+      const y = o.radius * Math.sin(o.theta);
+      const z = 0;
+      const cosInc = Math.cos(o.inclination);
+      const sinInc = Math.sin(o.inclination);
+      const yRot = y * cosInc - z * sinInc;
+      const zRot = y * sinInc + z * cosInc;
+      sc.mesh.position.set(x, yRot, zRot);
+
+      updateLabelPosition(sc.mesh, o.label);
+    });
+
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  animate();
+</script>
+</body>
+</html>
